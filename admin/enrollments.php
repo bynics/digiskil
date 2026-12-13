@@ -102,6 +102,19 @@ $csrf = enroll_csrf_token();
     <title>Enrollments - DigiSkil Admin</title>
     <link rel="stylesheet" href="../assets/css/style.css">
     <link rel="stylesheet" href="../assets/css/admin.css">
+    <style>
+        /* Prefixed with .stacked-form so these beat the site-wide form/button styles. */
+        .stacked-form .course-combo { position:relative; width:min(100%,420px); }
+        .stacked-form .course-combo .course-combo-input { width:100%; max-width:none; box-sizing:border-box; padding:10px 40px 10px 14px; border:1px solid #cbd5e1; border-radius:8px; background:#fff; font:inherit; color:#0f172a; }
+        .stacked-form .course-combo .course-combo-input:focus { outline:none; border-color:#0284c7; box-shadow:0 0 0 3px rgba(2,132,199,.18); }
+        .stacked-form .course-combo .course-combo-toggle { position:absolute; right:4px; top:50%; transform:translateY(-50%); margin:0; width:32px; height:32px; padding:0; border:0; border-radius:6px; background:transparent; color:#475569; font-size:14px; line-height:1; cursor:pointer; }
+        .stacked-form .course-combo .course-combo-toggle:hover { background:#f1f5f9; color:#0f172a; }
+        .course-combo-list { position:absolute; z-index:50; left:0; right:0; top:calc(100% + 4px); margin:0; padding:4px; list-style:none; max-height:260px; overflow-y:auto; background:#fff; border:1px solid #cbd5e1; border-radius:8px; box-shadow:0 10px 25px rgba(15,23,42,.15); }
+        .course-combo-list li { padding:9px 12px; border-radius:6px; cursor:pointer; color:#0f172a; }
+        .course-combo-list li.is-active, .course-combo-list li:hover { background:#e0f2fe; }
+        .course-combo-list li[aria-selected="true"] { font-weight:600; }
+        .course-combo-list li.course-combo-none { color:#64748b; cursor:default; background:none; }
+    </style>
 </head>
 <body>
 <?php include '_sidebar.php'; ?>
@@ -118,13 +131,25 @@ $csrf = enroll_csrf_token();
     <div class="dashboard-panel" style="margin-bottom:24px;">
         <form method="GET" class="stacked-form" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
             <label style="margin:0;">Course</label>
-            <select name="module_id" onchange="this.form.submit()">
-                <?php foreach ($courses as $c): ?>
-                    <option value="<?php echo (int) $c['module_id']; ?>" <?php echo (int) $c['module_id'] === $module_id ? 'selected' : ''; ?>>
-                        <?php echo htmlspecialchars($c['title']) . ($c['status'] !== 'published' ? ' (unpublished)' : ''); ?>
-                    </option>
-                <?php endforeach; ?>
-            </select>
+            <?php
+            $combo_label = function ($c) { return $c['title'] . ($c['status'] !== 'published' ? ' (unpublished)' : ''); };
+            $combo_current = $course ? $combo_label($course) : '';
+            ?>
+            <div class="course-combo" id="course-combo">
+                <input type="hidden" name="module_id" id="course-combo-id" value="<?php echo $module_id; ?>">
+                <input type="text" id="course-combo-input" class="course-combo-input" autocomplete="off"
+                       role="combobox" aria-expanded="false" aria-controls="course-combo-list" aria-autocomplete="list"
+                       placeholder="Search or select a course"
+                       value="<?php echo htmlspecialchars($combo_current); ?>">
+                <button type="button" class="course-combo-toggle" id="course-combo-toggle" aria-label="Show all courses" tabindex="-1">&#9662;</button>
+                <ul class="course-combo-list" id="course-combo-list" role="listbox" hidden>
+                    <?php foreach ($courses as $c): ?>
+                        <li role="option" data-id="<?php echo (int) $c['module_id']; ?>"
+                            <?php echo (int) $c['module_id'] === $module_id ? 'aria-selected="true"' : ''; ?>><?php echo htmlspecialchars($combo_label($c)); ?></li>
+                    <?php endforeach; ?>
+                    <li class="course-combo-none" id="course-combo-none" hidden>No matching courses</li>
+                </ul>
+            </div>
         </form>
     </div>
 
@@ -205,6 +230,69 @@ $csrf = enroll_csrf_token();
         <?php endif; ?>
     </div>
     <?php endif; ?>
+<script>
+(function () {
+    var box = document.getElementById('course-combo');
+    if (!box) return;
+    var input = document.getElementById('course-combo-input');
+    var hidden = document.getElementById('course-combo-id');
+    var list = document.getElementById('course-combo-list');
+    var none = document.getElementById('course-combo-none');
+    var toggle = document.getElementById('course-combo-toggle');
+    var form = input.form;
+    var items = Array.prototype.slice.call(list.querySelectorAll('li[data-id]'));
+    var currentText = input.value, currentId = hidden.value, active = -1;
+
+    function visible() { return items.filter(function (li) { return !li.hidden; }); }
+    function setActive(i) {
+        var v = visible();
+        items.forEach(function (li) { li.classList.remove('is-active'); });
+        active = v.length ? Math.max(0, Math.min(i, v.length - 1)) : -1;
+        if (active >= 0) { v[active].classList.add('is-active'); v[active].scrollIntoView({ block: 'nearest' }); }
+    }
+    function filter(q) {
+        q = q.trim().toLowerCase();
+        items.forEach(function (li) { li.hidden = q !== '' && li.textContent.toLowerCase().indexOf(q) === -1; });
+        none.hidden = visible().length > 0;
+        setActive(0);
+    }
+    function openList(showAll) {
+        filter(showAll ? '' : input.value);
+        list.hidden = false;
+        input.setAttribute('aria-expanded', 'true');
+    }
+    function closeList() {
+        list.hidden = true;
+        input.setAttribute('aria-expanded', 'false');
+        input.value = currentText;           // typed text that was never picked is discarded
+    }
+    function choose(li) {
+        if (!li) return;
+        if (li.getAttribute('data-id') === currentId) { closeList(); return; }
+        hidden.value = li.getAttribute('data-id');
+        input.value = li.textContent;
+        list.hidden = true;
+        form.submit();
+    }
+
+    input.addEventListener('focus', function () { input.select(); openList(true); });
+    input.addEventListener('click', function () { if (list.hidden) openList(true); });
+    input.addEventListener('input', function () { openList(false); });
+    toggle.addEventListener('click', function () { if (list.hidden) { input.focus(); } else { closeList(); } });
+    input.addEventListener('keydown', function (e) {
+        var v = visible();
+        if (e.key === 'ArrowDown') { e.preventDefault(); if (list.hidden) openList(true); else setActive(active + 1); }
+        else if (e.key === 'ArrowUp') { e.preventDefault(); setActive(active - 1); }
+        else if (e.key === 'Enter') { e.preventDefault(); if (!list.hidden && active >= 0) choose(v[active]); }
+        else if (e.key === 'Escape') { closeList(); input.blur(); }
+    });
+    list.addEventListener('mousedown', function (e) {
+        var li = e.target.closest('li[data-id]');
+        if (li) { e.preventDefault(); choose(li); }
+    });
+    document.addEventListener('mousedown', function (e) { if (!box.contains(e.target) && !list.hidden) closeList(); });
+})();
+</script>
 <?php include '_footer.php'; ?>
 </body>
 </html>

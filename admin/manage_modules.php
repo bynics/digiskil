@@ -71,7 +71,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     }
     if ($upload['path'])                         $image_url = $upload['path'];
     elseif (!empty($_POST['remove_image']))      $image_url = '';
-    elseif ($image_url === '')                   $image_url = $old_image;   // field left blank: keep the current banner
+    elseif ($image_url === '') {
+        // Field blank: if the current banner is an external URL (the box was pre-filled with it),
+        // clearing the box means "remove it". For an uploaded file the box is always blank, so keep it.
+        $image_url = (!empty($_POST['had_url_image']) && preg_match('#^(?:https?:)?//#i', $old_image)) ? '' : $old_image;
+    }
 
     if (empty($title)) {
         $errors[] = "Course title is required.";
@@ -184,11 +188,14 @@ if (isset($_GET['edit'])) {
 
                 <div class="image-source-option" id="image-opt-url">
                     <label for="course_image_url" class="image-source-title" style="font-weight:600;">Use Image URL</label>
+                    <?php if ($edit_course && preg_match('#^(?:https?:)?//#i', $edit_course['image_url'] ?? '')): ?>
+                        <input type="hidden" name="had_url_image" value="1">
+                    <?php endif; ?>
                     <input type="text" name="image_url" id="course_image_url" placeholder="https://example.com/course-banner.jpg"
                            value="<?php echo ($edit_course && preg_match('#^(?:https?:)?//#i', $edit_course['image_url'] ?? '')) ? htmlspecialchars($edit_course['image_url']) : ''; ?>">
                 </div>
 
-                <p class="field-hint" id="image-source-note" style="margin-bottom:0;">Use one or the other: a course has a single image. Leave both empty to <?php echo $edit_course ? 'keep the current image' : 'use a default banner'; ?>.</p>
+                <p class="field-hint" id="image-source-note" style="margin-bottom:0;">Use one or the other: a course has a single image. Leave both empty to <?php echo $edit_course ? 'keep the current image (if it is an image URL, clearing the box removes it)' : 'use a default banner'; ?>.</p>
                 <p class="image-source-error" id="image-source-error" role="alert" hidden></p>
             </div>
 
@@ -254,6 +261,15 @@ if (isset($_GET['edit'])) {
             if (err.scrollIntoView) err.scrollIntoView({ block: 'nearest' });
         }
     });
+
+    var removeBox = form.querySelector('input[name="remove_image"]');
+    if (removeBox) {
+        var savedUrl = url.value;
+        removeBox.addEventListener('change', function () {
+            url.value = removeBox.checked ? '' : savedUrl;
+            sync();
+        });
+    }
 
     sync();
 })();

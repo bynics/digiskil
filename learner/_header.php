@@ -117,9 +117,6 @@ $learner_back_use_history = $current_page !== 'assessment.php';
             <?php endif; ?>
             <div class="learner-topbar-title"><?php echo htmlspecialchars($learner_page_title); ?></div>
             <div class="learner-topbar-actions">
-                <button type="button" class="learner-icon-btn" aria-label="Search">
-                    <i class="fa-solid fa-magnifying-glass"></i>
-                </button>
                 <?php $bell_mode = 'inline'; require_once __DIR__ . '/../includes/notification_bell.php'; ?>
                 <a href="profile.php" class="learner-user-link <?php echo learner_nav_active('profile.php', $current_page); ?>">
                     <span class="learner-user-meta">
